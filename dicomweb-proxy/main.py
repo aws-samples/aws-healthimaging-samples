@@ -32,6 +32,7 @@ from concurrent.futures import wait
 import orjson
 from metadataCache import metadataCache
 from werkzeug.serving import WSGIRequestHandler
+from werkzeug.exceptions import BadRequest
 from frameFetcher import frameFetcher
 from cacheCleaner import cacheCleaner
 import multiprocessing
@@ -403,9 +404,13 @@ def _processParameters(level : str):
             case "fuzzyMatching":
                 pass
             case "limit":
-                query_limit = arg_value
+                if not arg_value.isascii() or not arg_value.isdecimal():
+                    raise BadRequest("limit must be a nonnegative base-10 integer")
+                query_limit = int(arg_value)
             case "offset":
-                query_offset = arg_value
+                if not arg_value.isascii() or not arg_value.isdecimal():
+                    raise BadRequest("offset must be a nonnegative base-10 integer")
+                query_offset = int(arg_value)
             case "orderby":
                 orderbyfields.append(arg_value)
             case other :
@@ -526,8 +531,10 @@ def _constructQuery(params : dict):
                 try:
                     dbmapping = tagDict[orderby_param]
                 except:
-                    if orderby_param.lower() in tagDict.values():
-                        dbmapping = orderby_param.lower() 
+                    for db_field in tagDict.values():
+                        if orderby_param.lower() == db_field:
+                            dbmapping = db_field
+                            break
                     else:
                         continue
                 if add_desc:
@@ -539,8 +546,10 @@ def _constructQuery(params : dict):
             orderby_prototype=""
         else:
             orderby_prototype = orderby_prototype[:-1]
-    if int(params["limit"]) > 0:
-        limit_offset = f" LIMIT {str(params['offset'])} , {str(params['limit'])}"
+    if params["limit"] > 0:
+        limit_offset = " LIMIT %s , %s"
+        query_parameters.append(params["offset"])
+        query_parameters.append(params["limit"])
     else:
         limit_offset = ""
     if type(query_prototype) == dict:
